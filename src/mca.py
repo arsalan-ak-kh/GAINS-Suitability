@@ -137,12 +137,12 @@ def calculate_mca(
         ).reshape(-1)
 
         # Add Gaussian measurement error to the reference gravity sequence.
-        #reference_gravity_noise = rng.normal(
-        #    loc=0,
-        #    scale=sigma_theta,
-        #    size=Num_of_samples_along_trajectory
-        #)
-        reference_gravity_noise =(2*sigma_theta)
+        reference_gravity_noise = rng.normal(
+            loc=0,
+            scale=sigma_theta,
+            size=Num_of_samples_along_trajectory
+        )
+        #reference_gravity_noise =(2*sigma_theta)
         reference_gravity = reference_gravity + reference_gravity_noise # equation 17 
 
         # Check that the interpolator returned the expected number of samples.
