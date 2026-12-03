@@ -9,7 +9,8 @@
 # gyroscope measures angular velocity of the navigation frame relative to the inertial frame expressed in body frame (b-frame)
 import numpy as np
 
-def accelerometer_measurement_to_ENU_frame(initial_orientation, body_mounted_accelerometer, initial_position, initial_velocity):
+def calculate_velocity_in_ENU_frame(initial_velocity, initial_orientation,body_mounted_accelerometer, initial_position):
+
     # Extract position
     longitude, latitude, altitude = initial_position
     
@@ -19,15 +20,14 @@ def accelerometer_measurement_to_ENU_frame(initial_orientation, body_mounted_acc
     # Transport rate in ENU frame
     transport_rate = calculate_transport_rate(
         initial_velocity,
-        latitude,
-        altitude
+        latitude
     )
 
     # Navigation frame rotation relative to inertial frame
-    omega_in_n = Earth_rotation_vector + transport_rate
+    omega_in_n = 2* Earth_rotation_vector + transport_rate
 
     # Transform navigation frame rotation into body coordinates
-    dcm = body_to_nav_dcm(initial_orientation, altitude)
+    dcm = body_to_nav_dcm(initial_orientation)
     C_n_b = dcm.T
 
     omega_in_b = C_n_b @ omega_in_n
@@ -37,6 +37,31 @@ def accelerometer_measurement_to_ENU_frame(initial_orientation, body_mounted_acc
     specific_force = (
         body_mounted_accelerometer
         + np.cross(2 * omega_in_b + transport_rate, initial_velocity)
+        - g
+    )
+
+    return specific_force  # specific force measured by the accelerometer in ENU frame
+
+
+def specific_force_measured_ENU_frame(initial_orientation, body_mounted_accelerometer, initial_position, initial_velocity):
+    # Extract position
+    longitude, latitude, altitude = initial_position
+    
+    # Earth rotation in ENU frame
+    Earth_rotation_rate, Earth_rotation_vector = Calculate_Earth_rotation_rate(latitude)
+
+    # Transport rate in ENU frame
+    transport_rate = calculate_transport_rate(
+        initial_velocity,
+        latitude
+    )
+
+    # Calculate specific force in ENU frame
+    g = np.array([0, 0, local_gravity_calculation(latitude, altitude)])  # local gravity vector in n-frame (ENU) [ 0 0 g ] ^ T 
+    
+    specific_force = (
+        body_mounted_accelerometer
+        + np.cross(2 * Earth_rotation_vector + transport_rate, initial_velocity)
         - g
     )
 
@@ -52,15 +77,14 @@ def angular_velocity_relative_to_navigation_frame(initial_orientation, body_moun
     # Transport rate in ENU frame
     transport_rate = calculate_transport_rate(
         initial_velocity,
-        latitude,
-        altitude
+        latitude
     )
 
     # Navigation frame rotation relative to inertial frame
     omega_in_n = Earth_rotation_vector + transport_rate
 
     # Transform navigation frame rotation into body coordinates
-    dcm = body_to_nav_dcm(initial_orientation, altitude)
+    dcm = body_to_nav_dcm(initial_orientation)
     C_n_b = dcm.T
 
     omega_in_b = C_n_b @ omega_in_n
@@ -84,15 +108,14 @@ def generate_gyroscope_measurement_body_frame(
     # Transport rate in ENU frame
     transport_rate = calculate_transport_rate(
         initial_velocity,
-        latitude,
-        altitude
+        latitude
     )
 
     # Navigation frame rotation relative to inertial frame
     omega_in_n = Earth_rotation_vector + transport_rate
 
     # Transform navigation frame rotation into body coordinates
-    dcm = body_to_nav_dcm(initial_orientation, altitude)
+    dcm = body_to_nav_dcm(initial_orientation)
     C_n_b = dcm.T
 
     omega_in_b = C_n_b @ omega_in_n
@@ -137,15 +160,18 @@ def calculate_transport_rate(initial_velocity, latitude): # equation 11
     transport_rate = np.array([-initial_velocity[1]/R_N, initial_velocity[0]/R_E, initial_velocity[0]*np.tan(latitude_rad)/R_N]) # Navigation frame rotation caused by vehicle motion over Earth's surface
     return transport_rate
 
-def accelerometer_data_generator(body_mounted_accelerometer, vehicle_altitude_dcm,initial_position,initial_velocity,latitude): # equation 22
-    turn_rate_of_earth, turn_rate_of_earth_vector = Calculate_Earth_rotation_rate(latitude)
-    g = np.array([0, 0, local_gravity_calculation(initial_position[1], initial_position[2])]) # local gravity vector in n-frame ( ENU )
-    transport_rate = calculate_transport_rate(initial_velocity, latitude)
-    specific_force = (
-        body_mounted_accelerometer
-        + np.cross(2 * turn_rate_of_earth_vector + transport_rate, initial_velocity)
-        - g
-    )
+def accelerometer_data_generator_in_body_frame(initial_orientation,specific_force_measured_nav): # equation 22
+    dcm = body_to_nav_dcm(initial_orientation)
+    dcm = dcm.T  # transpose of the DCM to transform from navigation frame to body frame
+    bias = np.array([0.002, 0.0015, 0.0025])  # different bias per axis (m/s²)
+    white_noise = np.random.normal(0, 0.01, 3)
+    total_noise = bias + white_noise
+    scale_factor_errors = np.array([0.001, 0.001, 0.001])  # scale factor errors
+    unit_matrix = np.eye(3)  # identity matrix
+    specific_forced_measured_body_frame = dcm @ specific_force_measured_nav 
+
+    specific_force = (unit_matrix - np.diag(scale_factor_errors)) @ specific_forced_measured_body_frame + total_noise
+
     return specific_force
 
 def simulate_ins(): # relative to e-frame ( ENU )
