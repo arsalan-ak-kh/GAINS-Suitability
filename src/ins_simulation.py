@@ -9,6 +9,27 @@
 # gyroscope measures angular velocity of the navigation frame relative to the inertial frame expressed in body frame (b-frame)
 import numpy as np
 
+def calculate_orientation_from_dcm(C_b_n):
+
+    # Extract pitch
+    pitch = np.arcsin(
+        np.clip(C_b_n[2, 1], -1.0, 1.0)
+    )
+
+    # Extract roll
+    roll = np.arctan2(
+        -C_b_n[2, 0],
+        C_b_n[2, 2]
+    )
+
+    # Extract heading
+    heading = np.arctan2(
+        -C_b_n[0, 1],
+        C_b_n[1, 1]
+    )
+
+    return np.array([heading, roll, pitch])
+
 def calculate_velocity_in_ENU_frame(initial_velocity, initial_orientation,specific_force_measured_in_body_frame, initial_position):
 
     # Extract position
@@ -138,7 +159,7 @@ def Calculate_Earth_rotation_rate(latitude):
 def local_gravity_calculation(latitude, altitude):
     latitude = np.radians(latitude) # convert latitude to radians
     gravity = (9.780327 + (0.051799 * np.sin(latitude)**2))-(0.94114e-6 * altitude) # equation 49 for local gravity 
-    return gravity
+    return (-1*gravity  ) # negative sign because gravity is acting downwards in the n-frame (ENU)
 
 def body_to_nav_dcm(initial_orientation): # equation 10
     y = initial_orientation[1]  # y = grid roll angle of the vehicle in b-frame with respect to p-frame ( ENU )
@@ -257,12 +278,14 @@ def ins_mechanisation(t, imu_f_b, imu_omega_ib_b, initial_pos, initial_vel, init
         # DCM update
         C_b_n = C_prev @ (np.eye(3) + Skew_symmetric_matrix * dt)
         
+        orient = calculate_orientation_from_dcm(C_b_n)
+        
         # 2. Update VELOCITY
         f_b = imu_f_b[k-1]
 
         v_dot = calculate_velocity_in_ENU_frame(v_prev, orient, f_b, [lon, lat, alt])
 
-        v_enu = v_prev + v_dot
+        v_enu = v_prev + v_dot * dt
         
         # 3. Update POSITION
         R_N = 6378140 * (1 - 0.00335281066475**2) / np.power(1 - 0.00335281066475**2 * np.sin(np.radians(lat))**2, 1.5)
@@ -273,7 +296,7 @@ def ins_mechanisation(t, imu_f_b, imu_omega_ib_b, initial_pos, initial_vel, init
         alt_dot = v_enu[2] * dt
         
         lat_new = lat + np.degrees(lat_dot) # 16
-        lon_new = lon + np.degrees(lon_dot) 
+        lon_new = lon + np.degrees(lon_dot) # lon_dot was calculated in radians 
         alt_new = alt + alt_dot 
         
         # Store
@@ -285,7 +308,7 @@ def ins_mechanisation(t, imu_f_b, imu_omega_ib_b, initial_pos, initial_vel, init
 
 def simulate_ins(): # relative to e-frame ( ENU )
     # === MAIN SIMULATION ===
-    print("🚀 Starting INS Simulation...")
+    print("🚀 Starting INS Simulation...") # debug message from ai 
 
     # Step 1: Generate TRUE trajectory
     duration = 60  # seconds
@@ -317,7 +340,7 @@ def simulate_ins(): # relative to e-frame ( ENU )
             orient_k, True_angular_rate_in_body_frame, pos_k, vel_k
         )
 
-    print("✅ IMU data generated")
+    print("✅ IMU data generated") # debug from ai 
 
     # Step 3: Run the INS — using ONLY the IMU data
     initial_pos = np.array([lon_true[0], lat_true[0], alt_true[0]])
@@ -329,7 +352,7 @@ def simulate_ins(): # relative to e-frame ( ENU )
         initial_pos, initial_vel, initial_orient
     )
 
-    print("✅ INS processing complete")
+    print("✅ INS processing complete") # debug from ai 
 
     # Step 4: Plot results
     import matplotlib.pyplot as plt
@@ -362,8 +385,8 @@ def simulate_ins(): # relative to e-frame ( ENU )
     plt.tight_layout()
     plt.show()
 
-    print(f"📍 Final East error: {error_e[-1]:.2f} m")
-    print(f"📍 Final North error: {error_n[-1]:.2f} m")
+    print(f"📍 Final East error: {error_e[-1]:.2f} m") # debug from ai
+    print(f"📍 Final North error: {error_n[-1]:.2f} m") # debug from ai 
 
 if __name__ == "__main__":
     simulate_ins()
